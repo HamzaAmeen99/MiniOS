@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.coverage
+htmlcov/
+results/*.csv
+results/*.txt
+results/plots/*.png
+!results/.gitkeep
+!results/plots/.gitkeep

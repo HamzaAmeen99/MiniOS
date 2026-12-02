@@ -1,0 +1,83 @@
+# MiniOS Lab
+
+MiniOS provides an interactive shell, process table, and tick-driven CPU scheduling.
+
+## Requirements
+
+- Ubuntu 22.04 or 24.04
+- Python 3.10 or newer
+- Git
+- pytest (for the test suite)
+
+The core application uses only the Python standard library.
+
+## Run
+
+From the repository root:
+
+```bash
+python3 -m minios
+```
+
+Run commands from a text file:
+
+```bash
+python3 -m minios --script commands.txt
+```
+
+Set a reproducible random seed for later simulation modules:
+
+```bash
+python3 -m minios --seed 42
+```
+
+## Commands
+
+| Command | Description |
+|---|---|
+| `help` | Print the available commands |
+| `load <file>` | Replace the process table from a CSV workload |
+| `ps` | Print all process control blocks |
+| `spawn <name> <arrival> <burst> <priority>` | Create a process |
+| `kill <pid>` | Terminate a process |
+| `sched <algo> [quantum]` | Run FCFS, SJF, SRTF, RR, or Priority |
+| `sched <algo> [quantum] --animate` | Print the Gantt chart as cumulative frames |
+| `reset` | Clear processes and the transition log |
+| `log` | Print the state-transition log |
+| `exit` | Leave MiniOS |
+
+Blank lines and lines beginning with `#` are ignored in script files. Quoted
+arguments are supported. A bad command prints `ERR <code>: <message>` and does
+not terminate the shell.
+
+## Workload CSV
+
+The header is required and must be exactly:
+
+```text
+pid,name,arrival,burst,priority
+```
+
+See `workloads/sample.csv` for an example.
+
+## Tests
+
+```bash
+python3 -m pytest -q
+```
+
+## Scheduling
+
+The supported algorithms are `fcfs`, `sjf`, `srtf`, `rr`, and `priority`.
+SJF and Priority are non-preemptive. Lower priority numbers run first. Round
+Robin requires a positive integer quantum, for example:
+
+```text
+load workloads/sample.csv
+sched fcfs
+sched rr 4
+```
+
+The scheduler is a deterministic integer-tick simulation and does not call
+`time.sleep`. Scheduling results do not mutate the loaded process table, so
+multiple algorithms can be compared after one `load` command.

@@ -1,0 +1,113 @@
+"""Tests for interactive command dispatch and script mode."""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+
+from minios.__main__ import main
+from minios.shell import MiniOSShell
+
+
+def make_shell() -> tuple[MiniOSShell, io.StringIO]:
+    output = io.StringIO()
+    return MiniOSShell(output=output), output
+
+
+def test_unknown_command_prints_error_and_continues() -> None:
+    shell, output = make_shell()
+    assert shell.execute("does-not-exist") is True
+    assert output.getvalue() == "ERR CMD: unknown command 'does-not-exist'\n"
+
+
+def test_bad_arguments_do_not_crash_shell() -> None:
+    shell, output = make_shell()
+    shell.execute("spawn only-a-name")
+    shell.execute("spawn P1 now 5 2")
+    shell.execute("help")
+    assert "ERR ARG:" in output.getvalue()
+    assert "ERR VALUE:" in output.getvalue()
+    assert "COMMANDS:" in output.getvalue()
+
+
+def test_spawn_ps_kill_and_log_flow() -> None:
+    shell, output = make_shell()
+    for command in ("spawn P1 0 5 2", "ps", "kill 1", "log"):
+        shell.execute(command)
+    text = output.getvalue()
+    assert "PID=1" in text
+    assert "P1" in text and "NEW" in text
+    assert "KILLED=1" in text
+    assert "TERMINATED" in text and "killed" in text
+
+
+def test_reset_restores_empty_ps_table() -> None:
+    shell, output = make_shell()
+    shell.execute("spawn P1 0 5 2")
+    shell.execute("reset")
+    shell.execute("ps")
+    assert "RESET" in output.getvalue()
+    assert len(shell.table.processes) == 0
+
+
+def test_quoted_process_name_is_supported() -> None:
+    shell, _ = make_shell()
+    shell.execute('spawn "data worker" 0 3 1')
+    assert shell.table.get(1).name == "data worker"
+
+
+def test_exit_stops_shell() -> None:
+    shell, _ = make_shell()
+    assert shell.execute("exit") is False
+
+
+def test_script_mode_runs_commands(tmp_path: Path, monkeypatch) -> None:
+    script = tmp_path / "commands.txt"
+    script.write_text("# demo\nspawn P1 0 5 2\nps\nexit\nspawn P2 0 1 1\n", encoding="utf-8")
+    output = io.StringIO()
+    monkeypatch.setattr("sys.stdout", output)
+    assert main(["--script", str(script), "--seed", "42"]) == 0
+    assert "PID=1" in output.getvalue()
+    assert "P1" in output.getvalue()
+    assert "P2" not in output.getvalue()
+
+
+def test_missing_script_returns_error(tmp_path: Path, monkeypatch) -> None:
+    output = io.StringIO()
+    monkeypatch.setattr("sys.stdout", output)
+    result = main(["--script", str(tmp_path / "missing.txt")])
+    assert result == 1
+    assert output.getvalue().startswith("ERR FILE:")
+
+
+def test_interactive_stream_prints_prompt_and_survives_error() -> None:
+    shell, output = make_shell()
+    stream = io.StringIO("bad\nhelp\nexit\n")
+    assert shell.run_interactive(stream) == 0
+    assert output.getvalue().count("minios> ") == 3
+    assert "ERR CMD:" in output.getvalue()
+    assert "COMMANDS:" in output.getvalue()
+
+
+def test_sched_command_prints_exact_metrics() -> None:
+    shell, output = make_shell()
+    shell.execute("load workloads/sample.csv")
+    shell.execute("sched rr 4")
+    text = output.getvalue()
+    assert "GANTT:" in text
+    assert "AVG_WT=9.25 AVG_TAT=14.75 AVG_RT=4.00" in text
+    assert "SWITCHES=6" in text
+
+
+def test_sched_errors_return_to_shell() -> None:
+    shell, output = make_shell()
+    shell.execute("sched fcfs")
+    shell.execute("load workloads/sample.csv")
+    shell.execute("sched rr")
+    shell.execute("sched nope")
+    shell.execute("help")
+    text = output.getvalue()
+    assert "ERR STATE:" in text
+    assert "ERR ARG:" in text
+    assert "ERR ALGO:" in text
+    assert "COMMANDS:" in text
