@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import shlex
 import sys
+import threading
 from pathlib import Path
 from typing import TextIO
 
+from .banker import BankerSystem, format_banker, parse_pid
 from .errors import MiniOSError
 from .pcb import ProcessTable
 from .scheduler import animation_frames, format_result, schedule
+from .sync_lab import run_bounded_buffer, run_philosophers, run_race
 
 
 HELP_TEXT = """COMMANDS:
@@ -19,6 +22,9 @@ HELP_TEXT = """COMMANDS:
   spawn <name> <arrival> <burst> <priority>
   kill <pid>
   sched <fcfs|sjf|srtf|rr|priority> [quantum] [--animate]
+  sync <bounded-buffer|race|philosophers> [threads] [seconds]
+  bankers <file>
+  request <pid> <r1> [r2 ...]
   reset
   log
   exit"""
@@ -36,7 +42,9 @@ class MiniOSShell:
         self.seed = seed
         self.output = output if output is not None else sys.stdout
         self.table = ProcessTable()
+        self.banker_system: BankerSystem | None = None
         self.running = True
+        self._output_lock = threading.Lock()
 
     def execute(self, line: str) -> bool:
         """Execute one command and return whether the shell should continue."""
@@ -54,6 +62,9 @@ class MiniOSShell:
                 "spawn": self._spawn,
                 "kill": self._kill,
                 "sched": self._sched,
+                "sync": self._sync,
+                "bankers": self._bankers,
+                "request": self._request,
                 "reset": self._reset,
                 "log": self._log,
                 "exit": self._exit,
@@ -170,9 +181,60 @@ class MiniOSShell:
                 self.output.flush()
         self._print(format_result(result))
 
+    def _sync(self, values: list[str]) -> None:
+        # Lectures 8-9 synchronization: run real worker threads and report invariants.
+        if not values:
+            raise MiniOSError(
+                "ARG", "usage: sync <bounded-buffer|race|philosophers> [threads] [seconds]"
+            )
+        problem = values[0].lower()
+        if problem == "race":
+            self._expect_count(values, 1, "sync race")
+            result = run_race()
+            self._print(
+                f"RACE unlocked expected={result.expected} actual={result.unlocked} "
+                f"lost={result.lost_updates}"
+            )
+            self._print(
+                f"RACE locked expected={result.expected} actual={result.locked} lost=0"
+            )
+            return
+        if len(values) > 3:
+            raise MiniOSError("ARG", f"usage: sync {problem} [threads] [seconds]")
+        default_threads = 4 if problem == "bounded-buffer" else 5
+        thread_count = self._integer("threads", values[1]) if len(values) >= 2 else default_threads
+        seconds = self._seconds(values[2]) if len(values) == 3 else 1.0
+        if problem == "bounded-buffer":
+            result = run_bounded_buffer(thread_count, seconds, self._print)
+            self._print(
+                f"SYNC bounded-buffer produced={result.produced} consumed={result.consumed} "
+                f"buffer={result.remaining} max_buffer={result.maximum_size}"
+            )
+        elif problem == "philosophers":
+            result = run_philosophers(thread_count, seconds, self._print)
+            counts = ",".join(f"P{i}={count}" for i, count in enumerate(result.eat_counts))
+            self._print(f"SYNC philosophers {counts} all_ate={result.all_ate}")
+        else:
+            raise MiniOSError("CMD", f"unknown synchronization problem '{problem}'")
+
+    def _bankers(self, values: list[str]) -> None:
+        self._expect_count(values, 1, "bankers <file>")
+        self.banker_system = BankerSystem.from_file(values[0])
+        self._print(format_banker(self.banker_system))
+
+    def _request(self, values: list[str]) -> None:
+        if self.banker_system is None:
+            raise MiniOSError("STATE", "run bankers <file> first")
+        if len(values) < 2:
+            raise MiniOSError("ARG", "usage: request <pid> <r1> [r2 ...]")
+        pid = parse_pid(values[0])
+        resources = [self._integer("resource", value) for value in values[1:]]
+        self._print(self.banker_system.request(pid, resources))
+
     def _reset(self, values: list[str]) -> None:
         self._expect_count(values, 0, "reset")
         self.table.reset()
+        self.banker_system = None
         self._print("RESET")
 
     def _log(self, values: list[str]) -> None:
@@ -205,6 +267,13 @@ class MiniOSShell:
             raise MiniOSError("VALUE", f"{field} must be an integer") from exc
 
     @staticmethod
+    def _seconds(value: str) -> float:
+        try:
+            return float(value)
+        except ValueError as exc:
+            raise MiniOSError("VALUE", "seconds must be a number") from exc
+
+    @staticmethod
     def _optional(value: int | None) -> str:
         return "-" if value is None else str(value)
 
@@ -219,7 +288,9 @@ class MiniOSShell:
             self._print(" ".join(value.ljust(widths[i]) for i, value in enumerate(row)))
 
     def _print(self, text: str) -> None:
-        self.output.write(f"{text}\n")
+        with self._output_lock:
+            self.output.write(f"{text}\n")
+            self.output.flush()
 
     def _print_error(self, error: MiniOSError) -> None:
         self._print(str(error))

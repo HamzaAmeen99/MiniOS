@@ -81,3 +81,15 @@ sched rr 4
 The scheduler is a deterministic integer-tick simulation and does not call
 `time.sleep`. Scheduling results do not mutate the loaded process table, so
 multiple algorithms can be compared after one `load` command.
+
+## Synchronization and Banker’s algorithm
+
+```text
+sync bounded-buffer 4 1
+sync race
+sync philosophers 5 1
+bankers workloads/bankers.txt
+request P1 1 0 2
+```
+
+Banker process identifiers start at P0. Reset clears the loaded Banker state.
