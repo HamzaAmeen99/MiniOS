@@ -111,3 +111,37 @@ def test_sched_errors_return_to_shell() -> None:
     assert "ERR ARG:" in text
     assert "ERR ALGO:" in text
     assert "COMMANDS:" in text
+
+
+def test_banker_and_request_commands() -> None:
+    shell, output = make_shell()
+    shell.execute("bankers workloads/bankers.txt")
+    shell.execute("request P1 1 0 2")
+    text = output.getvalue()
+    assert "NEED:" in text
+    assert "SAFE: <" in text
+    assert text.endswith("GRANTED\n")
+
+
+def test_request_requires_loaded_banker_state() -> None:
+    shell, output = make_shell()
+    shell.execute("request P0 1")
+    assert output.getvalue().startswith("ERR STATE:")
+
+
+def test_reset_clears_banker_state() -> None:
+    shell, output = make_shell()
+    shell.execute("bankers workloads/bankers.txt")
+    shell.execute("reset")
+    shell.execute("request P0 0 0 0")
+    assert output.getvalue().endswith("ERR STATE: run bankers <file> first\n")
+
+
+def test_short_synchronization_commands_return_summaries() -> None:
+    shell, output = make_shell()
+    shell.execute("sync bounded-buffer 2 0.03")
+    shell.execute("sync philosophers 5 0.05")
+    text = output.getvalue()
+    assert "SYNC bounded-buffer" in text
+    assert "SYNC philosophers" in text
+    assert "all_ate=True" in text
