@@ -10,6 +10,17 @@ from minios.errors import MiniOSError
 from minios.pcb import ProcessState, ProcessTable
 
 
+@pytest.mark.parametrize("row", ['1,P1,0,3,2,extra', '1,"unclosed,0,3,2'])
+def test_load_rejects_malformed_csv_without_replacing_table(tmp_path, row):
+    path = tmp_path / "bad.csv"
+    path.write_text(f"pid,name,arrival,burst,priority\n{row}\n", encoding="utf-8")
+    table = ProcessTable()
+    table.spawn("original", 0, 1, 0)
+    with pytest.raises(MiniOSError, match="ERR CSV:"):
+        table.load_csv(path)
+    assert table.processes[0].name == "original"
+
+
 def test_spawn_builds_complete_pcb_and_log() -> None:
     table = ProcessTable()
     pcb = table.spawn("worker", 2, 7, 1)

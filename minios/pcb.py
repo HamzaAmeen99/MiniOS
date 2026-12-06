@@ -156,19 +156,23 @@ class ProcessTable:
         csv_path = Path(path)
         try:
             with csv_path.open("r", encoding="utf-8-sig", newline="") as handle:
-                reader = csv.DictReader(handle)
+                reader = csv.DictReader(handle, strict=True)
                 if reader.fieldnames != self.CSV_HEADER:
                     expected = ",".join(self.CSV_HEADER)
                     raise MiniOSError("CSV", f"header must be {expected}")
                 rows = list(reader)
         except MiniOSError:
             raise
+        except csv.Error as exc:
+            raise MiniOSError("CSV", f"malformed CSV: {exc}") from exc
         except (OSError, UnicodeError) as exc:
             raise MiniOSError("FILE", f"cannot read {csv_path}: {exc}") from exc
 
         candidate = ProcessTable()
         for line_number, row in enumerate(rows, start=2):
             try:
+                if None in row or any(value is None for value in row.values()):
+                    raise MiniOSError("VALUE", "expected exactly five fields")
                 candidate.spawn(
                     row["name"],
                     self._parse_int("arrival", row["arrival"]),
