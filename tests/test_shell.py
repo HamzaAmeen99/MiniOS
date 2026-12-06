@@ -137,6 +137,15 @@ def test_reset_clears_banker_state() -> None:
     assert output.getvalue().endswith("ERR STATE: run bankers <file> first\n")
 
 
+def test_nonfinite_sync_duration_returns_to_shell() -> None:
+    shell, output = make_shell()
+    for duration in ("nan", "inf", "-inf"):
+        assert shell.execute(f"sync bounded-buffer 2 {duration}")
+    shell.execute("help")
+    assert output.getvalue().count("ERR VALUE: seconds must be finite") == 3
+    assert "COMMANDS:" in output.getvalue()
+
+
 def test_short_synchronization_commands_return_summaries() -> None:
     shell, output = make_shell()
     shell.execute("sync bounded-buffer 2 0.03")
