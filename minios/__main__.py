@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import argparse
 import random
+import sys
 from pathlib import Path
 from typing import Sequence
 
+from .errors import MiniOSError
 from .shell import MiniOSShell
 
 
@@ -31,7 +33,17 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Start MiniOS in interactive or script mode."""
-    args = build_parser().parse_args(argv)
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments == ["probe"]:
+        from .probe import run_probe
+
+        try:
+            print(run_probe())
+        except MiniOSError as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        return 0
+    args = build_parser().parse_args(arguments)
     random.seed(args.seed)
     shell = MiniOSShell(seed=args.seed)
     if args.script is not None:
