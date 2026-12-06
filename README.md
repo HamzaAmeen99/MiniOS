@@ -93,3 +93,20 @@ request P1 1 0 2
 ```
 
 Banker process identifiers start at P0. Reset clears the loaded Banker state.
+
+## Experiments and draft report
+
+Run these commands from the repository root on Ubuntu 24.04 with Python,
+pandas, matplotlib, `taskset`, `nice`, `ps`, and `pstree` available.
+
+```bash
+python3 -m minios probe
+python3 -m minios bench --seed 0
+python3 analysis.py
+python3 build_report.py
+```
+
+The probe requires access to logical CPU 0. Place the instructor's hidden
+workload at `workloads/secret.csv` before rerunning the benchmark. Fill in
+the change requests and obtain each team member's contribution signature
+before submitting the report.
