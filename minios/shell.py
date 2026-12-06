@@ -10,6 +10,7 @@ from typing import TextIO
 
 from .banker import BankerSystem, format_banker, parse_pid
 from .errors import MiniOSError
+from .memory import MemoryManager, format_memory, format_replacement, page_replace
 from .pcb import ProcessTable
 from .scheduler import animation_frames, format_result, schedule
 from .sync_lab import run_bounded_buffer, run_philosophers, run_race
@@ -25,6 +26,13 @@ HELP_TEXT = """COMMANDS:
   sync <bounded-buffer|race|philosophers> [threads] [seconds]
   bankers <file>
   request <pid> <r1> [r2 ...]
+  mem [init <KB>]
+  malloc <pid> <KB> <first|best|worst>
+  free <pid>
+  pagesize <bytes>
+  pagetable <pid> <f0> [f1 ...]
+  translate <pid> <logical>
+  pagerep <fifo|lru|opt> <frames> <reference string>
   reset
   log
   exit"""
@@ -43,6 +51,7 @@ class MiniOSShell:
         self.output = output if output is not None else sys.stdout
         self.table = ProcessTable()
         self.banker_system: BankerSystem | None = None
+        self.memory = MemoryManager()
         self.running = True
         self._output_lock = threading.Lock()
 
@@ -65,6 +74,13 @@ class MiniOSShell:
                 "sync": self._sync,
                 "bankers": self._bankers,
                 "request": self._request,
+                "mem": self._mem,
+                "malloc": self._malloc,
+                "free": self._free,
+                "pagesize": self._pagesize,
+                "pagetable": self._pagetable,
+                "translate": self._translate,
+                "pagerep": self._pagerep,
                 "reset": self._reset,
                 "log": self._log,
                 "exit": self._exit,
@@ -231,10 +247,78 @@ class MiniOSShell:
         resources = [self._integer("resource", value) for value in values[1:]]
         self._print(self.banker_system.request(pid, resources))
 
+    def _mem(self, values: list[str]) -> None:
+        if not values:
+            self._print(format_memory(self.memory))
+            return
+        if len(values) == 2 and values[0].lower() == "init":
+            size = self._integer("memory size", values[1])
+            self.memory.initialize(size)
+            self._print(f"MEMORY_INITIALIZED={size}KB")
+            return
+        raise MiniOSError("ARG", "usage: mem [init <KB>]")
+
+    def _malloc(self, values: list[str]) -> None:
+        self._expect_count(values, 3, "malloc <pid> <KB> <first|best|worst>")
+        pid = self._integer("pid", values[0])
+        size = self._integer("allocation size", values[1])
+        block = self.memory.allocate(pid, size, values[2])
+        self._print(
+            f"ALLOCATED PID={pid} START={block.start} SIZE={block.size}KB "
+            f"POLICY={values[2].lower()}"
+        )
+
+    def _free(self, values: list[str]) -> None:
+        self._expect_count(values, 1, "free <pid>")
+        pid = self._integer("pid", values[0])
+        released = self.memory.free(pid)
+        self._print(f"FREED PID={pid} SIZE={released}KB")
+
+    def _pagesize(self, values: list[str]) -> None:
+        self._expect_count(values, 1, "pagesize <bytes>")
+        size = self._integer("page size", values[0])
+        self.memory.set_page_size(size)
+        self._print(f"PAGESIZE={size}")
+
+    def _pagetable(self, values: list[str]) -> None:
+        if len(values) < 2:
+            raise MiniOSError("ARG", "usage: pagetable <pid> <f0> [f1 ...]")
+        pid = self._integer("pid", values[0])
+        frames = [self._integer("frame", value) for value in values[1:]]
+        self.memory.set_page_table(pid, frames)
+        self._print(f"PAGETABLE PID={pid} PAGES={len(frames)}")
+
+    def _translate(self, values: list[str]) -> None:
+        self._expect_count(values, 2, "translate <pid> <logical>")
+        pid = self._integer("pid", values[0])
+        logical = self._integer("logical address", values[1])
+        result = self.memory.translate(pid, logical)
+        if result is None:
+            self._print("INVALID: page beyond page table")
+        else:
+            self._print(
+                f"PAGE={result.page} OFFSET={result.offset} FRAME={result.frame} "
+                f"PHYSICAL={result.physical}"
+            )
+
+    def _pagerep(self, values: list[str]) -> None:
+        if len(values) < 3:
+            raise MiniOSError(
+                "ARG", "usage: pagerep <fifo|lru|opt> <frames> <reference string>"
+            )
+        algorithm = values[0]
+        frame_count = self._integer("frame count", values[1])
+        reference_text = " ".join(values[2:]).replace(",", " ")
+        references = [
+            self._integer("page reference", value) for value in reference_text.split()
+        ]
+        self._print(format_replacement(page_replace(algorithm, frame_count, references)))
+
     def _reset(self, values: list[str]) -> None:
         self._expect_count(values, 0, "reset")
         self.table.reset()
         self.banker_system = None
+        self.memory = MemoryManager()
         self._print("RESET")
 
     def _log(self, values: list[str]) -> None:

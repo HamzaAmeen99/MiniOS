@@ -145,3 +145,33 @@ def test_short_synchronization_commands_return_summaries() -> None:
     assert "SYNC bounded-buffer" in text
     assert "SYNC philosophers" in text
     assert "all_ate=True" in text
+
+def test_memory_commands_and_translation_examples() -> None:
+    shell, output = make_shell()
+    for command in (
+        "mem init 64",
+        "malloc 1 16 first",
+        "mem",
+        "free 1",
+        "pagesize 4096",
+        "pagetable 1 5 2 7 1",
+        "translate 1 9000",
+        "translate 1 16400",
+    ):
+        shell.execute(command)
+    text = output.getvalue()
+    assert "ALLOCATED PID=1 START=0 SIZE=16KB POLICY=first" in text
+    assert "FREED PID=1 SIZE=16KB" in text
+    assert "PAGE=2 OFFSET=808 FRAME=7 PHYSICAL=29480" in text
+    assert "INVALID: page beyond page table" in text
+
+
+def test_pagerep_command_and_reset_memory() -> None:
+    shell, output = make_shell()
+    shell.execute('pagerep fifo 3 "1 2 3 4 1 2 5 1 2 3 4 5"')
+    shell.execute("mem init 32")
+    shell.execute("reset")
+    shell.execute("mem")
+    text = output.getvalue()
+    assert "PAGEREP algo=FIFO frames=3 faults=9 hits=3" in text
+    assert text.endswith("ERR STATE: run mem init <KB> first\n")
